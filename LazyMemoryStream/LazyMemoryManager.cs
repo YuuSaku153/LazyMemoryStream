@@ -32,11 +32,7 @@ namespace YuuSaku.Buffers
 
         protected override void Dispose(bool disposing)
         {
-            if (_pointer != null)
-            {
-                NativeMemory.Free(_pointer);
-                _pointer = null;
-            }
+
         }
 
         public void Dispose()

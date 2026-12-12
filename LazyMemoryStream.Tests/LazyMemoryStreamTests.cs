@@ -26,7 +26,7 @@ public class LazyMemoryStreamTests
 
         // Assert
         Assert.NotNull(stream);
-        Assert.Equal(1024 * 64, stream.Capacity);
+        Assert.Equal(1024 * 64, stream.VirtualCapacity);
         Assert.Equal(0, stream.Length);
         Assert.Equal(0, stream.Position);
         Assert.True(stream.CanRead);
@@ -48,7 +48,7 @@ public class LazyMemoryStreamTests
 
         // Assert
         Assert.NotNull(stream);
-        Assert.Equal(1024 * 64, stream.Capacity);
+        Assert.Equal(1024 * 64, stream.VirtualCapacity);
         Assert.Equal(0, stream.Length);
     }
 
@@ -66,7 +66,7 @@ public class LazyMemoryStreamTests
 
         // Assert
         Assert.NotNull(stream);
-        Assert.Equal(capacity, stream.Capacity);
+        Assert.Equal(capacity, stream.VirtualCapacity);
     }
 
     /// <summary>
@@ -97,10 +97,10 @@ public class LazyMemoryStreamTests
 
     #endregion
 
-    #region Capacity
+    #region VirtualCapacity
 
     /// <summary>
-    /// Capacity プロパティは読み取り専用であることを検証
+    /// VirtualCapacity プロパティは読み取り専用であることを検証
     /// </summary>
     [Fact]
     public void Capacity_GetOnly_ShouldBeReadOnly()
@@ -109,7 +109,7 @@ public class LazyMemoryStreamTests
         using var stream = new LazyMemoryStream(1024);
 
         // Act
-        var capacity = stream.Capacity;
+        var capacity = stream.VirtualCapacity;
 
         // Assert
         Assert.Equal(1024 * 64, capacity);
@@ -941,6 +941,542 @@ public class LazyMemoryStreamTests
 
         Assert.Equal(data1, readData1);
         Assert.Equal(data2, readData2);
+    }
+
+    #endregion
+
+    #region AsSequence
+
+    /// <summary>
+    /// 空のストリームで AsSequence を呼び出した場合、デフォルト値を返すことを検証
+    /// </summary>
+    [Fact]
+    public void AsSequence_EmptyStream_ShouldReturnDefault()
+    {
+        // Arrange
+        var stream = new LazyMemoryStream(1024);
+
+        // Act
+        var sequence = stream.AsSequence();
+
+        // Assert
+        Assert.True(sequence.IsEmpty);
+    }
+
+    /// <summary>
+    /// データが書き込まれたストリームで AsSequence を呼び出した場合、正しいシーケンスを返すことを検証
+    /// </summary>
+    [Fact]
+    public void AsSequence_WithData_ShouldReturnCorrectSequence()
+    {
+        // Arrange
+        var stream = new LazyMemoryStream(1024);
+        var expectedData = new byte[] { 1, 2, 3, 4, 5 };
+        stream.Write(expectedData.AsSpan());
+
+        // Act
+        var sequence = stream.AsSequence();
+
+        // Assert
+        Assert.Equal(expectedData.Length, sequence.Length);
+        var actualData = new byte[sequence.Length];
+        var index = 0;
+        foreach (var segment in sequence)
+        {
+            segment.Span.CopyTo(actualData.AsSpan(index));
+            index += segment.Length;
+        }
+        Assert.Equal(expectedData, actualData);
+    }
+
+    /// <summary>
+    /// 64KB のデータで AsSequence を呼び出した場合、正しいシーケンスを返すことを検証
+    /// </summary>
+    [Fact]
+    public void AsSequence_64KBData_ShouldReturnCorrectSequence()
+    {
+        // Arrange
+        var stream = new LazyMemoryStream(1024 * 1024);
+        var expectedData = new byte[65536];
+        for (int i = 0; i < expectedData.Length; i++)
+        {
+            expectedData[i] = (byte)(i % 256);
+        }
+        stream.Write(expectedData.AsSpan());
+
+        // Act
+        var sequence = stream.AsSequence();
+
+        // Assert
+        Assert.Equal(expectedData.Length, sequence.Length);
+    }
+
+    /// <summary>
+    /// 128KB のデータで AsSequence を呼び出した場合、マルチセグメントシーケンスを返すことを検証
+    /// </summary>
+    [Fact]
+    public void AsSequence_128KBData_ShouldReturnMultiSegmentSequence()
+    {
+        // Arrange
+        var stream = new LazyMemoryStream(1024 * 1024);
+        var expectedData = new byte[131072]; // 128KB
+        for (int i = 0; i < expectedData.Length; i++)
+        {
+            expectedData[i] = (byte)(i % 256);
+        }
+        stream.Write(expectedData.AsSpan());
+
+        // Act
+        var sequence = stream.AsSequence();
+
+        // Assert
+        Assert.Equal(expectedData.Length, sequence.Length);
+        var actualData = new byte[sequence.Length];
+        var index = 0;
+        foreach (var segment in sequence)
+        {
+            segment.Span.CopyTo(actualData.AsSpan(index));
+            index += segment.Length;
+        }
+        Assert.Equal(expectedData, actualData);
+    }
+
+    #endregion
+
+    #region AsMemory
+
+    /// <summary>
+    /// 無効な長さ（負の値）を指定した場合、例外が発生することを検証
+    /// </summary>
+    [Fact]
+    public void AsMemory_NegativeLength_ShouldThrowException()
+    {
+        // Arrange
+        var stream = new LazyMemoryStream(1024);
+        stream.Write(new byte[100], 0, 100);
+
+        // Act & Assert
+        Assert.Throws<ArgumentOutOfRangeException>(() => stream.AsMemory(0, -1));
+    }
+
+    /// <summary>
+    /// 長さ 0 を指定した場合、デフォルト値を返すことを検証
+    /// </summary>
+    [Fact]
+    public void AsMemory_ZeroLength_ShouldReturnDefault()
+    {
+        // Arrange
+        var stream = new LazyMemoryStream(1024);
+        stream.Write(new byte[100], 0, 100);
+
+        // Act
+        var memory = stream.AsMemory(0, 0);
+
+        // Assert
+        Assert.Equal(0, memory.Length);
+    }
+
+    /// <summary>
+    /// 有効な範囲を指定した場合、正しいメモリ領域を返すことを検証
+    /// </summary>
+    [Fact]
+    public void AsMemory_ValidRange_ShouldReturnCorrectMemory()
+    {
+        // Arrange
+        var stream = new LazyMemoryStream(1024);
+        var expectedData = new byte[] { 1, 2, 3, 4, 5, 6, 7, 8, 9, 10 };
+        stream.Write(expectedData.AsSpan());
+
+        // Act
+        var memory = stream.AsMemory(2, 5);
+
+        // Assert
+        Assert.Equal(5, memory.Length);
+        Assert.Equal(new byte[] { 3, 4, 5, 6, 7 }, memory.Span.ToArray());
+    }
+
+    /// <summary>
+    /// ストリームの長さを超える範囲を指定した場合、例外が発生することを検証
+    /// </summary>
+    [Fact]
+    public void AsMemory_ExceedsLength_ShouldThrowException()
+    {
+        // Arrange
+        var stream = new LazyMemoryStream(1024);
+        stream.Write(new byte[100], 0, 100);
+
+        // Act & Assert
+        Assert.Throws<ArgumentOutOfRangeException>(() => stream.AsMemory(50, 60));
+    }
+
+    /// <summary>
+    /// 64KB の範囲を指定した場合、正しいメモリ領域を返すことを検証
+    /// </summary>
+    [Fact]
+    public void AsMemory_64KBRange_ShouldReturnCorrectMemory()
+    {
+        // Arrange
+        var stream = new LazyMemoryStream(1024 * 1024);
+        var expectedData = new byte[131072]; // 128KB
+        for (int i = 0; i < expectedData.Length; i++)
+        {
+            expectedData[i] = (byte)(i % 256);
+        }
+        stream.Write(expectedData.AsSpan());
+
+        // Act
+        var memory = stream.AsMemory(0, 65536);
+
+        // Assert
+        Assert.Equal(65536, memory.Length);
+        Assert.Equal(0, memory.Span[0]);
+        Assert.Equal(65535 % 256, memory.Span[65535]);
+    }
+
+    #endregion
+
+    #region AsSpan
+
+    /// <summary>
+    /// 無効な長さ（負の値）を指定した場合、例外が発生することを検証
+    /// </summary>
+    [Fact]
+    public void AsSpan_NegativeLength_ShouldThrowException()
+    {
+        // Arrange
+        var stream = new LazyMemoryStream(1024);
+        stream.Write(new byte[100], 0, 100);
+
+        // Act & Assert
+        Assert.Throws<ArgumentOutOfRangeException>(() => stream.AsSpan(0, -1));
+    }
+
+    /// <summary>
+    /// 長さ 0 を指定した場合、デフォルト値を返すことを検証
+    /// </summary>
+    [Fact]
+    public void AsSpan_ZeroLength_ShouldReturnDefault()
+    {
+        // Arrange
+        var stream = new LazyMemoryStream(1024);
+        stream.Write(new byte[100], 0, 100);
+
+        // Act
+        var span = stream.AsSpan(0, 0);
+
+        // Assert
+        Assert.Equal(0, span.Length);
+    }
+
+    /// <summary>
+    /// 有効な範囲を指定した場合、正しいスパンを返すことを検証
+    /// </summary>
+    [Fact]
+    public void AsSpan_ValidRange_ShouldReturnCorrectSpan()
+    {
+        // Arrange
+        var stream = new LazyMemoryStream(1024);
+        var expectedData = new byte[] { 1, 2, 3, 4, 5, 6, 7, 8, 9, 10 };
+        stream.Write(expectedData.AsSpan());
+
+        // Act
+        var span = stream.AsSpan(2, 5);
+
+        // Assert
+        Assert.Equal(5, span.Length);
+        Assert.Equal(new byte[] { 3, 4, 5, 6, 7 }, span.ToArray());
+    }
+
+    /// <summary>
+    /// ストリームの長さを超える範囲を指定した場合、例外が発生することを検証
+    /// </summary>
+    [Fact]
+    public void AsSpan_ExceedsLength_ShouldThrowException()
+    {
+        // Arrange
+        var stream = new LazyMemoryStream(1024);
+        stream.Write(new byte[100], 0, 100);
+
+        // Act & Assert
+        Assert.Throws<ArgumentOutOfRangeException>(() => stream.AsSpan(50, 60));
+    }
+
+    /// <summary>
+    /// 64KB の範囲を指定した場合、正しいスパンを返すことを検証
+    /// </summary>
+    [Fact]
+    public void AsSpan_64KBRange_ShouldReturnCorrectSpan()
+    {
+        // Arrange
+        var stream = new LazyMemoryStream(1024 * 1024);
+        var expectedData = new byte[131072]; // 128KB
+        for (int i = 0; i < expectedData.Length; i++)
+        {
+            expectedData[i] = (byte)(i % 256);
+        }
+        stream.Write(expectedData.AsSpan());
+
+        // Act
+        var span = stream.AsSpan(0, 65536);
+
+        // Assert
+        Assert.Equal(65536, span.Length);
+        Assert.Equal(0, span[0]);
+        Assert.Equal(65535 % 256, span[65535]);
+    }
+
+    /// <summary>
+    /// AsSpan と AsMemory が同じデータを返すことを検証
+    /// </summary>
+    [Fact]
+    public void AsSpan_AsMemory_SameRange_ShouldReturnSameData()
+    {
+        // Arrange
+        var stream = new LazyMemoryStream(1024);
+        var expectedData = new byte[] { 1, 2, 3, 4, 5, 6, 7, 8, 9, 10 };
+        stream.Write(expectedData.AsSpan());
+
+        // Act
+        var span = stream.AsSpan(2, 5);
+        var memory = stream.AsMemory(2, 5);
+
+        // Assert
+        Assert.Equal(span.ToArray(), memory.Span.ToArray());
+    }
+
+    #endregion
+
+    #region Write_byte_array_offset_count
+
+    /// <summary>
+    /// byte 配列、オフセット、カウントを指定して書き込んだ場合、正常に書き込まれることを検証
+    /// </summary>
+    [Fact]
+    public void Write_ByteArray_Offset_Count_ValidData_ShouldWriteSuccessfully()
+    {
+        // Arrange
+        var stream = new LazyMemoryStream(1024);
+        var buffer = new byte[] { 0, 0, 1, 2, 3, 4, 5, 0, 0 };
+        int offset = 2;
+        int count = 5;
+
+        // Act
+        stream.Write(buffer, offset, count);
+
+        // Assert
+        Assert.Equal(5, stream.Length);
+        Assert.Equal(5, stream.Position);
+
+        // 書き込んだデータを読み込んで検証
+        stream.Position = 0;
+        var readData = new byte[5];
+        stream.Read(readData, 0, 5);
+        Assert.Equal(new byte[] { 1, 2, 3, 4, 5 }, readData);
+    }
+
+    /// <summary>
+    /// byte 配列の途中から書き込んだ場合、正しいデータが書き込まれることを検証
+    /// </summary>
+    [Fact]
+    public void Write_ByteArray_Offset_Count_MiddleOffset_ShouldWriteCorrectData()
+    {
+        // Arrange
+        var stream = new LazyMemoryStream(1024);
+        var buffer = new byte[] { 100, 100, 10, 20, 30, 100, 100 };
+        int offset = 2;
+        int count = 3;
+
+        // Act
+        stream.Write(buffer, offset, count);
+
+        // Assert
+        stream.Position = 0;
+        var readData = new byte[3];
+        stream.Read(readData, 0, 3);
+        Assert.Equal(new byte[] { 10, 20, 30 }, readData);
+    }
+
+    #endregion
+
+    #region ReadAsync_byte_array_offset_count_cancellationToken
+
+    /// <summary>
+    /// byte 配列、オフセット、カウントを指定して非同期読み込みした場合、正常に読み込まれることを検証
+    /// </summary>
+    [Fact]
+    public async Task ReadAsync_ByteArray_Offset_Count_ValidData_ShouldReadSuccessfully()
+    {
+        // Arrange
+        var stream = new LazyMemoryStream(1024);
+        var writeData = new byte[] { 1, 2, 3, 4, 5 };
+        stream.Write(writeData.AsSpan());
+        stream.Position = 0;
+        var buffer = new byte[10];
+        int offset = 2;
+        int count = 5;
+
+        // Act
+        var bytesRead = await stream.ReadAsync(buffer, offset, count, CancellationToken.None);
+
+        // Assert
+        Assert.Equal(5, bytesRead);
+        Assert.Equal(new byte[] { 0, 0, 1, 2, 3, 4, 5, 0, 0, 0 }, buffer);
+    }
+
+    /// <summary>
+    /// 空のストリームから非同期読み込みした場合、0 バイトを返すことを検証
+    /// </summary>
+    [Fact]
+    public async Task ReadAsync_ByteArray_Offset_Count_EmptyStream_ShouldReturnZero()
+    {
+        // Arrange
+        var stream = new LazyMemoryStream(1024);
+        var buffer = new byte[10];
+
+        // Act
+        var bytesRead = await stream.ReadAsync(buffer, 0, 10, CancellationToken.None);
+
+        // Assert
+        Assert.Equal(0, bytesRead);
+    }
+
+    #endregion
+
+    #region ReadAsync_Memory_cancellationToken
+
+    /// <summary>
+    /// Memory を指定して非同期読み込みした場合、正常に読み込まれることを検証
+    /// </summary>
+    [Fact]
+    public async Task ReadAsync_Memory_ValidData_ShouldReadSuccessfully()
+    {
+        // Arrange
+        var stream = new LazyMemoryStream(1024);
+        var writeData = new byte[] { 1, 2, 3, 4, 5 };
+        stream.Write(writeData.AsSpan());
+        stream.Position = 0;
+        var buffer = new byte[10];
+
+        // Act
+        var bytesRead = await stream.ReadAsync(buffer.AsMemory(2, 5), CancellationToken.None);
+
+        // Assert
+        Assert.Equal(5, bytesRead);
+        Assert.Equal(new byte[] { 0, 0, 1, 2, 3, 4, 5, 0, 0, 0 }, buffer);
+    }
+
+    /// <summary>
+    /// Memory の空バッファを指定して非同期読み込みした場合、0 バイトを返すことを検証
+    /// </summary>
+    [Fact]
+    public async Task ReadAsync_Memory_EmptyBuffer_ShouldReturnZero()
+    {
+        // Arrange
+        var stream = new LazyMemoryStream(1024);
+        var writeData = new byte[] { 1, 2, 3 };
+        stream.Write(writeData.AsSpan());
+        stream.Position = 0;
+        var buffer = new byte[0];
+
+        // Act
+        var bytesRead = await stream.ReadAsync(buffer.AsMemory(), CancellationToken.None);
+
+        // Assert
+        Assert.Equal(0, bytesRead);
+    }
+
+    #endregion
+
+    #region WriteAsync_ReadOnlyMemory_cancellationToken
+
+    /// <summary>
+    /// ReadOnlyMemory を指定して非同期書き込みした場合、正常に書き込まれることを検証
+    /// </summary>
+    [Fact]
+    public async Task WriteAsync_ReadOnlyMemory_ValidData_ShouldWriteSuccessfully()
+    {
+        // Arrange
+        var stream = new LazyMemoryStream(1024);
+        var data = new byte[] { 10, 20, 30, 40, 50 };
+
+        // Act
+        await stream.WriteAsync(data.AsMemory(), CancellationToken.None);
+
+        // Assert
+        Assert.Equal(5, stream.Length);
+        Assert.Equal(5, stream.Position);
+
+        // 書き込んだデータを読み込んで検証
+        stream.Position = 0;
+        var readData = new byte[5];
+        stream.Read(readData.AsSpan());
+        Assert.Equal(new byte[] { 10, 20, 30, 40, 50 }, readData);
+    }
+
+    /// <summary>
+    /// 空の ReadOnlyMemory を指定して非同期書き込みした場合、何もしないことを検証
+    /// </summary>
+    [Fact]
+    public async Task WriteAsync_ReadOnlyMemory_EmptyData_ShouldDoNothing()
+    {
+        // Arrange
+        var stream = new LazyMemoryStream(1024);
+        var data = new byte[0];
+
+        // Act
+        await stream.WriteAsync(data.AsMemory(), CancellationToken.None);
+
+        // Assert
+        Assert.Equal(0, stream.Length);
+        Assert.Equal(0, stream.Position);
+    }
+
+    #endregion
+
+    #region WriteAsync_byte_array_offset_count_cancellationToken
+
+    /// <summary>
+    /// byte 配列、オフセット、カウントを指定して非同期書き込みした場合、正常に書き込まれることを検証
+    /// </summary>
+    [Fact]
+    public async Task WriteAsync_ByteArray_Offset_Count_ValidData_ShouldWriteSuccessfully()
+    {
+        // Arrange
+        var stream = new LazyMemoryStream(1024);
+        var buffer = new byte[] { 0, 0, 100, 200, 50, 0, 0 };
+        int offset = 2;
+        int count = 3;
+
+        // Act
+        await stream.WriteAsync(buffer, offset, count, CancellationToken.None);
+
+        // Assert
+        Assert.Equal(3, stream.Length);
+        Assert.Equal(3, stream.Position);
+
+        // 書き込んだデータを読み込んで検証
+        stream.Position = 0;
+        var readData = new byte[3];
+        stream.Read(readData, 0, 3);
+        Assert.Equal(new byte[] { 100, 200, 50 }, readData);
+    }
+
+    /// <summary>
+    /// 空のデータで非同期書き込みした場合、何もしないことを検証
+    /// </summary>
+    [Fact]
+    public async Task WriteAsync_ByteArray_Offset_Count_EmptyData_ShouldDoNothing()
+    {
+        // Arrange
+        var stream = new LazyMemoryStream(1024);
+        var buffer = new byte[0];
+
+        // Act
+        await stream.WriteAsync(buffer, 0, 0, CancellationToken.None);
+
+        // Assert
+        Assert.Equal(0, stream.Length);
+        Assert.Equal(0, stream.Position);
     }
 
     #endregion

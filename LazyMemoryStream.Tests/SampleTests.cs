@@ -13,9 +13,9 @@ public class SanpleTests
     {
         // Arrange
         long capacity = 5L * 1024 * 1024 * 1024;
-        var buffer = new byte[1024];
-        var buffer2 = new byte[1024];
-        var buffer3 = new byte[1024];
+        var buffer = new byte[1024 * 1024];
+        var buffer2 = new byte[1024 * 1024];
+        var buffer3 = new byte[1024 * 1024];
 
         // Act
         using var stream = new LazyMemoryStream(capacity);
@@ -23,11 +23,13 @@ public class SanpleTests
 
         fstream.SetLength(0);
 
-        while (stream.Length < capacity)
+        while (stream.Length < capacity - buffer.Length)
         {
-            Random.Shared.NextBytes(buffer);
-            stream.Write(buffer);
-            fstream.Write(buffer);
+            var span = buffer.AsSpan(0, Random.Shared.Next(buffer.Length) + 1);
+
+            Random.Shared.NextBytes(span);
+            stream.Write(span);
+            fstream.Write(span);
 
             Assert.Equal(fstream.Length, stream.Length);
             Assert.Equal(fstream.Position, stream.Position);
@@ -43,18 +45,23 @@ public class SanpleTests
 
         Assert.Equal(fstream.Length, sequence.Length);
 
-        while (stream.Position < capacity)
+        while (stream.Position < stream.Length)
         {
-            var a = stream.Read(buffer);
-            var b = fstream.Read(buffer2);
-            var c = reader.TryCopyTo(buffer3);
-            reader.Advance(buffer3.Length);
+            var length = (int)Math.Min((fstream.Length - stream.Position), Random.Shared.Next(buffer.Length) + 1);
+            var d = stream.AsMemory(stream.Position, length);
+            var e = stream.AsSpan(stream.Position, length);
+            var a = stream.Read(buffer.AsSpan(0, length));
+            var b = fstream.Read(buffer2.AsSpan(0, length));
+            var c = reader.TryCopyTo(buffer3.AsSpan(0, length));
+            reader.Advance(length);
 
             Assert.True(c);
             Assert.Equal(b, a);
             Assert.Equal(fstream.Position, stream.Position);
-            Assert.Equal(buffer, buffer2);
-            Assert.Equal(buffer, buffer3);
+            Assert.Equal(buffer.AsSpan(0, length), buffer2.AsSpan(0, length));
+            Assert.Equal(buffer.AsSpan(0, length), buffer3.AsSpan(0, length));
+            Assert.Equal(buffer.AsSpan(0, length), d.Span);
+            Assert.Equal(buffer.AsSpan(0, length), e);
         }
 
         fstream.Dispose();

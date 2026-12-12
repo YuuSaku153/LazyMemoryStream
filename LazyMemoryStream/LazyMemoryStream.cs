@@ -122,9 +122,18 @@ namespace YuuSaku.Buffers
         /// Gets the capacity of the stream in bytes.<br/>
         /// このストリームの容量（バイト単位）を取得します。
         /// </summary>
-        public long Capacity
+        public long VirtualCapacity
         {
             get;
+        }
+
+        /// <summary>
+        /// Physical memory usage.<br/>
+        /// 物理メモリ使用量
+        /// </summary>
+        public long PhysicalMemoryUsage
+        {
+            get => _physicalLength;
         }
 
         /// <summary>
@@ -135,7 +144,12 @@ namespace YuuSaku.Buffers
         public override long Position
         {
             get;
-            set;
+            set 
+            {
+                if (value < 0)
+                    throw new ArgumentOutOfRangeException(nameof(Position));
+                field = value;
+            }
         }
 
         /// <summary>
@@ -195,7 +209,7 @@ namespace YuuSaku.Buffers
                 throw new ArgumentOutOfRangeException(nameof(capacity));
 
             capacity = (capacity + PageSize - 1) & (~PageSizeMask);
-            Capacity = capacity;
+            VirtualCapacity = capacity;
             _length = 0;
             _physicalLength = 0;
             _disposedValue = false;
@@ -276,7 +290,7 @@ namespace YuuSaku.Buffers
         /// <exception cref="OutOfMemoryException">Thrown when physical memory allocation fails.<br/>物理メモリの割り当てに失敗した場合に発生します。</exception>
         public override void Write(ReadOnlySpan<byte> buffer)
         {
-            if ((Position + buffer.Length) > Capacity)
+            if ((Position + buffer.Length) > VirtualCapacity)
             {
                 throw new ArgumentOutOfRangeException();
             }
@@ -303,7 +317,7 @@ namespace YuuSaku.Buffers
         {
             if (length < 0)
                 throw new ArgumentOutOfRangeException(nameof(length));
-            if (length > Capacity)
+            if (length > VirtualCapacity)
                 throw new ArgumentOutOfRangeException(nameof(length));
 
             if (_physicalLength < length)
@@ -389,6 +403,71 @@ namespace YuuSaku.Buffers
             }
 
             return new ReadOnlySequence<byte>(start, 0, end, end.Memory.Length);
+        }
+
+        /// <summary>
+        /// Returns a memory region representing the specified range of bytes in the stream.<br/>
+        /// ストリーム内の指定した範囲のバイトを表すメモリ領域を返します。
+        /// </summary>
+        /// <param name="offset">The offset from the beginning of the stream.<br/>ストリーム先頭からのオフセット。</param>
+        /// <param name="length">The number of bytes to return.<br/>返すバイト数。</param>
+        /// <returns>A <see cref="Memory{Byte}"/> containing the specified range of bytes.<br/>
+        /// 指定した範囲のバイトを含む <see cref="Memory{Byte}"/>。</returns>
+        /// <exception cref="ArgumentOutOfRangeException">
+        /// The specified length is invalid or exceeds the stream length.<br/>
+        /// 指定した長さが無効またはストリームの長さを超えています。</exception>
+        public Memory<byte> AsMemory(long offset, int length)
+        {
+            if (length < 0)
+                throw new ArgumentOutOfRangeException(nameof(length));
+
+            if ((offset + length) > _length)
+            {
+                throw new ArgumentOutOfRangeException(nameof(length));
+            }
+
+            if (_length <= 0 || length <= 0)
+            {
+                return default;
+            }
+
+            var reservedPtr = (IntPtr)(_reservedPtr + offset);
+            var manager = new LazyMemoryManager(reservedPtr, length);
+
+            return manager.Memory;
+        }
+
+        /// <summary>
+        /// Returns a span representing the specified range of bytes in the stream.<br/>
+        /// ストリーム内の指定した範囲のバイトを表すスパンを返します。
+        /// </summary>
+        /// <param name="offset">The offset from the beginning of the stream.<br/>ストリーム先頭からのオフセット。</param>
+        /// <param name="length">The number of bytes to return.<br/>返すバイト数。</param>
+        /// <returns>A <see cref="Span{Byte}"/> containing the specified range of bytes.<br/>
+        /// 指定した範囲のバイトを含む <see cref="Span{Byte}"/>。</returns>
+        /// <exception cref="ArgumentOutOfRangeException">
+        /// The specified length is invalid or exceeds the stream length.<br/>
+        /// 指定した長さが無効またはストリームの長さを超えています。</exception>
+        public Span<byte> AsSpan(long offset, int length)
+        {
+            if (length < 0)
+                throw new ArgumentOutOfRangeException(nameof(length));
+
+            if ((offset + length) > _length)
+            {
+                throw new ArgumentOutOfRangeException(nameof(length));
+            }
+
+            if (_length <= 0 || length <= 0)
+            {
+                return default;
+            }
+
+            unsafe
+            {
+                var reservedPtr = (IntPtr)(_reservedPtr + offset);
+                return new Span<byte>((void*)reservedPtr, length);
+            }
         }
 
     }

@@ -1,0 +1,4 @@
+<Solution>
+  <Project Path="LazyMemoryStream.Tests/LazyMemoryStream.Tests.csproj" Id="6394fb42-2b62-458d-a004-67008cb4673b" />
+  <Project Path="LazyMemoryStream/LazyMemoryStream.csproj" />
+</Solution>

@@ -1,0 +1,35 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Library</OutputType>
+    <TargetFrameworks>net10.0;net11.0</TargetFrameworks>
+    <Features>$(Features);runtime-async=on</Features>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <GeneratePackageOnBuild>True</GeneratePackageOnBuild>
+    <Title>YuuSaku.Buffers.LazyMemoryStream</Title>
+    <Version>1.0.0</Version>
+    <AllowUnsafeBlocks>True</AllowUnsafeBlocks>
+    <GenerateDocumentationFile>True</GenerateDocumentationFile>
+    <Description>`LazyMemoryStream` is a high-performance .NET stream implementation that reserves virtual memory first and allocates physical memory lazily on access. This approach minimizes physical memory usage until data is actually written or read.
+`LazyMemoryStream` は、まず仮想メモリを予約し、アクセス時に遅延的に物理メモリを割り当てる高性能な .NET ストリーム実装です。このアプローチにより、実際にデータが書き込まれるまで物理メモリの使用量を最小限に抑えます。
+</Description>
+    <Copyright>Copyright (c) 2026 Yuuya Sakurai</Copyright>
+    <PackageProjectUrl>https://github.com/YuuSaku153/LazyMemoryStream</PackageProjectUrl>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <RepositoryUrl>https://github.com/YuuSaku153/LazyMemoryStream</RepositoryUrl>
+    <PackageLicenseExpression>MIT</PackageLicenseExpression>
+    <PackageRequireLicenseAcceptance>False</PackageRequireLicenseAcceptance>
+    <GeneratePackageOnBuild>True</GeneratePackageOnBuild>
+    <PackageId>YuuSaku.Buffers.LazyMemoryStream</PackageId>
+    <PackageTags>LazyMemoryStream</PackageTags>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <None Include="..\README.md">
+      <Pack>True</Pack>
+      <PackagePath>\</PackagePath>
+    </None>
+  </ItemGroup>
+
+</Project>

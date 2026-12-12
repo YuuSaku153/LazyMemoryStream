@@ -72,7 +72,8 @@ public LazyMemoryStream(long capacity)
 
 | Property | Description |
 |----------|-------------|
-| `Capacity` | Total reserved capacity in bytes |
+| `VirtualCapacity` | Total reserved virtual memory capacity in bytes |
+| `PhysicalMemoryUsage` | Current physical memory usage in bytes |
 | `Length` | Current logical length of the stream |
 | `Position` | Current position in the stream |
 | `CanRead` | Always true |
@@ -89,6 +90,8 @@ public LazyMemoryStream(long capacity)
 | `SetLength(long)` | Set the logical length of the stream |
 | `TrimExcess(long)` | Release physical memory beyond specified length |
 | `AsSequence()` | Create a ReadOnlySequence representing stream content |
+| `AsMemory(long, int)` | Create a Memory representing a range of bytes |
+| `AsSpan(long, int)` | Create a Span representing a range of bytes |
 | `Dispose()` | Release all reserved memory |
 
 ## Platform Support
@@ -178,7 +181,8 @@ public LazyMemoryStream(long capacity)
 
 | プロパティ | 説明 |
 |----------|-------------|
-| `Capacity` | 予約された総容量（バイト単位） |
+| `VirtualCapacity` | 予約された総仮想メモリ容量（バイト単位） |
+| `PhysicalMemoryUsage` | 現在の物理メモリ使用量（バイト単位） |
 | `Length` | ストリームの現在の論理長 |
 | `Position` | ストリーム内の現在の位置 |
 | `CanRead` | 常に true |
@@ -195,6 +199,8 @@ public LazyMemoryStream(long capacity)
 | `SetLength(long)` | ストリームの論理長を設定する |
 | `TrimExcess(long)` | 指定した長さを超えた物理メモリを解放する |
 | `AsSequence()` | ストリームコンテンツを表す ReadOnlySequence を作成する |
+| `AsMemory(long, int)` | 指定した範囲のバイトを表す Memory を作成する |
+| `AsSpan(long, int)` | 指定した範囲のバイトを表す Span を作成する |
 | `Dispose()` | 予約されたすべてのメモリを解放する |
 
 ## プラットフォームサポート

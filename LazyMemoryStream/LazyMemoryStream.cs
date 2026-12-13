@@ -1,6 +1,7 @@
 ﻿using System;
 using System.Buffers;
 using System.Collections.Generic;
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Text;
 
@@ -273,11 +274,14 @@ namespace YuuSaku.Buffers
 
             unsafe
             {
-                var sourceSpan = new Span<byte>((void*)(_reservedPtr + Position), buffer.Length);
-                sourceSpan.CopyTo(buffer);
-                Position += sourceSpan.Length;
+                fixed (byte* ptr = buffer)
+                {
+                    CopyParallel((byte*)(_reservedPtr + Position), ptr, buffer.Length);
+                }
 
-                return sourceSpan.Length;
+                Position += buffer.Length;
+
+                return buffer.Length;
             }
         }
 
@@ -299,9 +303,11 @@ namespace YuuSaku.Buffers
 
             unsafe
             {
-                var destinationSpan = new Span<byte>((void*)(_reservedPtr + Position), buffer.Length);
-                buffer.CopyTo(destinationSpan);
-                Position += destinationSpan.Length;
+                fixed (byte* ptr = buffer)
+                {
+                    CopyParallel(ptr, (byte*)(_reservedPtr + Position), buffer.Length);
+                }
+                Position += buffer.Length;
                 _length = Math.Max(Position, _length);
             }
         }
@@ -468,6 +474,92 @@ namespace YuuSaku.Buffers
                 var reservedPtr = (IntPtr)(_reservedPtr + offset);
                 return new Span<byte>((void*)reservedPtr, length);
             }
+        }
+
+        /// <summary>
+        /// 静的コンストラクタ
+        /// </summary>
+        static LazyMemoryStream()
+        {
+            var parallelNumber = Math.Max(1, Math.Min((Environment.ProcessorCount / 2) & ~1, 8));
+            _parallelOptions = new ParallelOptions { MaxDegreeOfParallelism = parallelNumber };
+        }
+
+        /// <summary>
+        /// オプション
+        /// </summary>
+        private static readonly ParallelOptions _parallelOptions;
+
+        /// <summary>
+        /// パラレルループクラス
+        /// </summary>
+        private unsafe class CopyParallelClass
+        {
+            private readonly Action<int> _cachedAction;
+
+            private byte* _source;
+            private byte* _destination;
+            private int _chunkSize;
+            private int _copyLength;
+
+            public CopyParallelClass()
+            {
+                _cachedAction = Execute;
+            }
+
+            public void CopyParallel(byte* source, byte* destination, int copyLength)
+            {
+                // 分割数
+                int workerCount = _parallelOptions.MaxDegreeOfParallelism * 8;
+
+                // 1スレッドあたりの処理サイズを計算
+                int chunkSize = (copyLength + workerCount - 1) / workerCount;
+
+                // 静的領域の情報を排他してループ
+                _source = source;
+                _destination = destination;
+                _chunkSize = chunkSize;
+                _copyLength = copyLength;
+
+                Parallel.For(0, workerCount, _parallelOptions, Execute);
+            }
+
+            private void Execute(int i)
+            {
+                int start = i * _chunkSize;
+                if (start >= _copyLength) return;
+
+                int length = Math.Min(_chunkSize, _copyLength - start);
+
+                Unsafe.CopyBlock((void*)(_destination + start), (void*)(_source + start), (uint)length);
+            }
+        }
+
+        /// <summary>
+        /// パラレルループクラス
+        /// </summary>
+        private CopyParallelClass _copyParallel
+        {
+            get
+            {
+                field ??= new CopyParallelClass();
+                return field;
+            }
+        }
+
+        /// <summary>
+        /// パラレルコピー
+        /// </summary>
+        private unsafe void CopyParallel(byte* source, byte* destination, int copyLength)
+        {
+            // 2MB未満ならシングルスレッド
+            if (copyLength < (1024 * 1024 * 2) || _parallelOptions.MaxDegreeOfParallelism <= 1)
+            {
+                Unsafe.CopyBlock((void*)destination, (void*)source, (uint)copyLength);
+                return;
+            }
+
+            _copyParallel.CopyParallel(source, destination, copyLength);
         }
 
     }

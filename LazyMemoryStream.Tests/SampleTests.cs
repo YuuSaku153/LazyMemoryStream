@@ -13,9 +13,9 @@ public class SanpleTests
     {
         // Arrange
         long capacity = 5L * 1024 * 1024 * 1024;
-        var buffer = new byte[1024 * 1024];
-        var buffer2 = new byte[1024 * 1024];
-        var buffer3 = new byte[1024 * 1024];
+        var buffer = new byte[1024 * 1024 * 8];
+        var buffer2 = new byte[1024 * 1024 * 8];
+        var buffer3 = new byte[1024 * 1024 * 8];
 
         // Act
         using var stream = new LazyMemoryStream(capacity);

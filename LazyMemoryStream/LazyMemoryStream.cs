@@ -218,11 +218,11 @@ namespace YuuSaku.Buffers
             UIntPtr reserveSize = (UIntPtr)(capacity);
 
             // 仮想メモリの予約 (MEM_RESERVE)
-            _reservedPtr = WinAPI.VirtualAlloc(
+            _reservedPtr = MemoryManager.AllocateMemory(
                 IntPtr.Zero,
                 reserveSize,
-                WinAPI.MEM_RESERVE,
-                WinAPI.PAGE_NOACCESS);
+                commit: false,
+                readOnly: true);
 
             if (_reservedPtr == IntPtr.Zero)
             {
@@ -240,8 +240,8 @@ namespace YuuSaku.Buffers
         {
             if (!Interlocked.CompareExchange(ref _disposedValue, true, false))
             {
-                // 解放（MEM_RELEASE の場合、サイズは必ず 0 を指定する）
-                WinAPI.VirtualFree(_reservedPtr, UIntPtr.Zero, WinAPI.MEM_RELEASE);
+                // 解放（MEM_RELEASE）
+                MemoryManager.FreeMemory(_reservedPtr, UIntPtr.Zero, decommit: false);
             }
         }
 
@@ -331,11 +331,11 @@ namespace YuuSaku.Buffers
                 var endPosition = (length + PageSize - 1) & (~PageSizeMask);
 
                 // コミット (MEM_COMMIT)
-                IntPtr committedPtr = WinAPI.VirtualAlloc(
+                IntPtr committedPtr = MemoryManager.AllocateMemory(
                     (IntPtr)(_reservedPtr + _physicalLength),
-                    (UIntPtr)(endPosition - _physicalLength),
-                    WinAPI.MEM_COMMIT,
-                    WinAPI.PAGE_READWRITE);
+                    (nuint)(endPosition - _physicalLength),
+                    commit: true,
+                    readOnly: false);
 
                 if (committedPtr == IntPtr.Zero)
                 {
@@ -370,10 +370,10 @@ namespace YuuSaku.Buffers
                 if (startPosition < endPosition)
                 {
                     // 予約した先頭アドレスから物理メモリを解放する
-                    bool success = WinAPI.VirtualFree(
+                    bool success = MemoryManager.FreeMemory(
                         (IntPtr)(_reservedPtr + startPosition),  // 解放したい開始アドレス
-                        (UIntPtr)(endPosition - startPosition),  // 解放したいサイズ
-                        WinAPI.MEM_DECOMMIT);
+                        (nuint)(endPosition - startPosition),  // 解放したいサイズ
+                        decommit: true);
 
                     _physicalLength = startPosition;
                 }
@@ -477,72 +477,13 @@ namespace YuuSaku.Buffers
         }
 
         /// <summary>
-        /// 静的コンストラクタ
+        /// パラレルコピークラス
         /// </summary>
-        static LazyMemoryStream()
-        {
-            var parallelNumber = Math.Max(1, Math.Min((Environment.ProcessorCount / 2) & ~1, 8));
-            _parallelOptions = new ParallelOptions { MaxDegreeOfParallelism = parallelNumber };
-        }
-
-        /// <summary>
-        /// オプション
-        /// </summary>
-        private static readonly ParallelOptions _parallelOptions;
-
-        /// <summary>
-        /// パラレルループクラス
-        /// </summary>
-        private unsafe class CopyParallelClass
-        {
-            private readonly Action<int> _cachedAction;
-
-            private byte* _source;
-            private byte* _destination;
-            private int _chunkSize;
-            private int _copyLength;
-
-            public CopyParallelClass()
-            {
-                _cachedAction = Execute;
-            }
-
-            public void CopyParallel(byte* source, byte* destination, int copyLength)
-            {
-                // 分割数
-                int workerCount = _parallelOptions.MaxDegreeOfParallelism * 8;
-
-                // 1スレッドあたりの処理サイズを計算
-                int chunkSize = (copyLength + workerCount - 1) / workerCount;
-
-                // 静的領域の情報を排他してループ
-                _source = source;
-                _destination = destination;
-                _chunkSize = chunkSize;
-                _copyLength = copyLength;
-
-                Parallel.For(0, workerCount, _parallelOptions, Execute);
-            }
-
-            private void Execute(int i)
-            {
-                int start = i * _chunkSize;
-                if (start >= _copyLength) return;
-
-                int length = Math.Min(_chunkSize, _copyLength - start);
-
-                Unsafe.CopyBlock((void*)(_destination + start), (void*)(_source + start), (uint)length);
-            }
-        }
-
-        /// <summary>
-        /// パラレルループクラス
-        /// </summary>
-        private CopyParallelClass _copyParallel
+        private ParallelCopy<byte> _copyParallel
         {
             get
             {
-                field ??= new CopyParallelClass();
+                field ??= new ParallelCopy<byte>();
                 return field;
             }
         }
@@ -553,13 +494,13 @@ namespace YuuSaku.Buffers
         private unsafe void CopyParallel(byte* source, byte* destination, int copyLength)
         {
             // 2MB未満ならシングルスレッド
-            if (copyLength < (1024 * 1024 * 2) || _parallelOptions.MaxDegreeOfParallelism <= 1)
+            if (copyLength < (1024 * 1024 * 2))
             {
                 Unsafe.CopyBlock((void*)destination, (void*)source, (uint)copyLength);
                 return;
             }
 
-            _copyParallel.CopyParallel(source, destination, copyLength);
+            _copyParallel.Copy(source, destination, copyLength);
         }
 
     }

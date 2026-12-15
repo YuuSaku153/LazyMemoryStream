@@ -10,7 +10,7 @@
 
 - **Virtual Memory Reservation**: Reserves large address space upfront without committing physical memory
 - **Lazy Physical Allocation**: Physical memory is allocated only when data is written
-- **On-Demand Commit**: Uses Windows VirtualAlloc API with MEM_COMMIT/MEM_RESERVE semantics
+- **On-Demand Commit**: Uses platform-specific APIs (VirtualAlloc on Windows, mmap on Linux) with proper commit/reserve semantics
 - **Efficient Memory Management**: Pages physical memory in 64KB chunks
 - **Full Stream Support**: Implements all standard Stream operations (Read, Write, Seek, etc.)
 - **Async Support**: Includes async read/write methods
@@ -96,7 +96,12 @@ public LazyMemoryStream(long capacity)
 
 ## Platform Support
 
-This library uses Windows-specific APIs (`VirtualAlloc`, `VirtualFree`) and is **only compatible with Windows**.
+This library supports **cross-platform operation**:
+
+- **Windows**: Uses `VirtualAlloc`/`VirtualFree` APIs
+- **Linux**: Uses `mmap`/`munmap`/`mprotect` POSIX APIs
+
+The same code automatically uses the appropriate platform APIs at runtime.
 
 ## Performance Considerations
 
@@ -119,7 +124,7 @@ MIT License
 
 - **仮想メモリの予約**: 物理メモリを割り当てることなく、事前に大きなアドレス空間を予約
 - **遅延物理割り当て**: データが書き込まれた時のみ物理メモリが割り当てられる
-- **オンデマンドコミット**: Windows の VirtualAlloc API を MEM_COMMIT/MEM_RESERVE セマンティクスで使用
+- **オンデマンドコミット**: プラットフォーム固有の API（Windows では VirtualAlloc、Linux では mmap）を適切なコミット/予約セマンティクスで使用
 - **効率的なメモリ管理**: 64KB チャンクで物理メモリをページ単位で割り当て
 - **完全なストリームサポート**: 標準のストリーム操作（Read、Write、Seek など）をすべて実装
 - **非同期サポート**: 非同期読み書きメソッドを含む
@@ -205,7 +210,12 @@ public LazyMemoryStream(long capacity)
 
 ## プラットフォームサポート
 
-このライブラリは Windows 固有の API（`VirtualAlloc`、`VirtualFree`）を使用するため、**Windows のみ対応**しています。
+このライブラリは**クロスプラットフォームに対応**しています：
+
+- **Windows**: `VirtualAlloc`/`VirtualFree` API を使用
+- **Linux**: `mmap`/`munmap`/`mprotect` POSIX API を使用
+
+同じコードが実行時に自動的に適切なプラットフォーム API を使用します。
 
 ## パフォーマンスに関する考慮事項
 

@@ -1,7 +1,5 @@
 ﻿using System;
-using System.Collections.Generic;
 using System.Runtime.InteropServices;
-using System.Text;
 
 namespace YuuSaku.Buffers
 {
@@ -19,19 +17,16 @@ namespace YuuSaku.Buffers
 
         [LibraryImport("kernel32.dll", SetLastError = true)]
         internal static partial IntPtr VirtualAlloc(
-            IntPtr lpAddress,
-            UIntPtr dwSize,
+            nint lpAddress,
+            nuint dwSize,
             uint flAllocationType,
             uint flProtect);
 
         [LibraryImport("kernel32.dll", SetLastError = true)]
         [return: MarshalAs(UnmanagedType.Bool)]
         internal static partial bool VirtualFree(
-            IntPtr lpAddress,
-            UIntPtr dwSize,
+            nint lpAddress,
+            nuint dwSize,
             uint dwFreeType);
-
-
     }
-
 }
